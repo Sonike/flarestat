@@ -392,6 +392,58 @@ test("page lists every day in the range: unknown when a sample omitted it, 0 whe
 	]);
 });
 
+// Answers the older days with the first list of rows per section, and the recent days with the second.
+function inTurn(...answers: unknown[][][]) {
+	let request = 0;
+	return () => {
+		const account = Object.fromEntries((answers[request++] ?? []).map((rows, i) => [`s${i}`, rows]));
+		return Response.json({ data: { viewer: { accounts: [account] } } });
+	};
+}
+
+test("--by hour keeps empty hours unknown before the exact window and zero from its start", async () => {
+	const older = [[row(10, 10, 10)], [row(10, 10, 10, "2026-12-04T22:00:00Z")]];
+	const recent = [[row(3, 2, 1)], [row(3, 2, 1, "2026-12-05T01:00:00Z")]];
+	const { status, doc } = await json(
+		["views", "--by", "hour", "--from", "2026-12-04T09:00Z", "--to", "2026-12-05T02:00Z"],
+		inTurn(older, recent),
+	);
+	assert.equal(status, 0);
+	const hours = doc.sections[1];
+	assert.equal(hours.sampling, "sampled");
+	assert.deepEqual(hours.rows.slice(-4), [
+		{ key: "2026-12-04T22:00:00Z", views: 10, visits: 10, sampleInterval: 10 },
+		{ key: "2026-12-04T23:00:00Z", views: null, visits: null, sampleInterval: null },
+		{ key: "2026-12-05T00:00:00Z", views: 0, visits: 0, sampleInterval: null },
+		{ key: "2026-12-05T01:00:00Z", views: 3, visits: 2, sampleInterval: 1 },
+	]);
+});
+
+test("views keeps the recent days exact in a longer range, and an empty one is 0", async () => {
+	const older = [[row(10, 10, 10)], [row(10, 10, 10, "2026-12-03")]];
+	const recent = [[row(3, 2, 1)], [row(3, 2, 1, "2026-12-06")]];
+	const { fetchImpl } = fake(inTurn(older, recent));
+	const out = await main(["views", "--from", "2026-12-03", "--to", "2026-12-06"], ENV, fetchImpl, NOW);
+	assert.equal(out.status, 0);
+	assert.deepEqual(dateRows(out.stdout), [
+		["2026-12-03", 10, 10],
+		["2026-12-04", "unknown", "unknown"],
+		["2026-12-05", 0, 0],
+		["2026-12-06", 3, 2],
+	]);
+});
+
+test("--by week prints a week as unknown when its only known days are empty", async () => {
+	const { fetchImpl } = fake(inTurn([[], []], [[row(3, 2, 1)], [row(3, 2, 1, "2026-12-08")]]));
+	const out = await main(["views", "--by", "week", "--from", "2026-11-30", "--to", "2026-12-08"], ENV, fetchImpl, NOW);
+	assert.deepEqual(dateRows(out.stdout), [
+		["2026-11-30", "unknown", "unknown"],
+		["2026-12-07", 3, 2],
+	]);
+	assert.match(out.stdout, /partly sampled/);
+	assert.doesNotMatch(out.stdout, /1 in 1 /);
+});
+
 test("--by month returns 2 and sends nothing", async () => {
 	const { fetchImpl, calls } = fake();
 	const out = await main(["views", "--by", "month"], ENV, fetchImpl, NOW);

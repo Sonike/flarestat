@@ -29,8 +29,8 @@ Run each `flarestat` command on its own, with no `;`, `&&`, pipe, or `echo`. The
 
 Before you quote a number:
 
-- Check `sampling` on each section. For `sampled`, say the number is an estimate from a sample.
-- An hour, day or week with `views` equal to `null` has unknown traffic. If a day is within the last week, query it alone to get the exact count.
+- Check `sampling` on each section. For `sampled`, say the number is an estimate from a sample. The exception is an hour or day with `sampleInterval` 1, which is exact.
+- An hour, day or week with `views` equal to `null` has unknown traffic.
 - A `no_rows` warning means unknown, not zero. Report zero only when a retry a few minutes later also returns no rows.
 - A `page` result with no rows usually means the path did not match exactly. Check the trailing slash with `flarestat top paths`.
 - A visit is a page view whose referrer is another site. Views referred by the site itself have 0 visits.
